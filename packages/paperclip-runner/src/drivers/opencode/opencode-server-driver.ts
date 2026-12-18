@@ -127,6 +127,29 @@ export const QUALIFIED_OPENCODE_VERSION = "1.18.34" as const;
 export const QUALIFIED_OPENCODE_MODEL =
   "openrouter/deepseek/deepseek-v4-flash-0731" as const;
 
+/** The key of the MCP server in the isolated OpenCode config. OpenCode exposes
+ * every MCP tool as `<server key>_<tool name>`, so the model sees
+ * `paperclip_paperclip_finish`, not `paperclip_finish`. */
+export const OPENCODE_MCP_SERVER_NAME = "paperclip" as const;
+
+/** The name OpenCode exposes for a tool the bridge advertises. */
+export function openCodeExposedToolName(name: string): string {
+  return `${OPENCODE_MCP_SERVER_NAME}_${name}`;
+}
+
+/** The shared run prompt names the completion tools without OpenCode's MCP
+ * server prefix. Rewrite those names in the text OpenCode actually receives so
+ * every instruction names a tool the session registers. */
+export function alignOpenCodeCompletionToolNames(
+  instructions: string,
+  completionTools: readonly string[],
+): string {
+  let aligned = instructions;
+  for (const name of completionTools)
+    aligned = aligned.replace(new RegExp(`\\b${name}\\b`, "g"), openCodeExposedToolName(name));
+  return aligned;
+}
+
 /** Resolve a declared, pinned native dependency without PATH or install fallback. */
 export function resolvePinnedOpenCodeCommand(
   issuer: string | URL = import.meta.url,
@@ -876,11 +899,18 @@ class OpenCodeHarnessSession implements HarnessSession {
           // Keep question enabled in the isolated config. OpenCode 1.18.32
           // turns a prompt's deprecated `tools` map into replacement session
           // permissions, so a sparse override here discards the session policy.
-          system: this.#systemInstructions,
+          system: this.#modelFacingSystemInstructions(),
           parts: [{ type: "text", text: prompt }],
         }),
       },
     );
+  }
+
+  /** The run prompt names completion tools without OpenCode's MCP server
+   * prefix. Restate the names the session actually registers so the model can
+   * call them, without changing the shared prompt contract. */
+  #modelFacingSystemInstructions(): string {
+    return alignOpenCodeCompletionToolNames(this.#systemInstructions, this.#completionTools);
   }
 
   #clearEmptyResponseAckTimer(): void {
@@ -1011,7 +1041,7 @@ class OpenCodeHarnessSession implements HarnessSession {
           ? "Your previous response contained raw model control tokens instead of an answer, so it was discarded."
           : "Your response ended without a user-visible final answer or an accepted completion report.";
     // Never ask for a completion call that this session does not offer.
-    const [call, blockedCall] = this.#completionTools;
+    const [call, blockedCall] = this.#completionTools.map(openCodeExposedToolName);
     const submit = `submit ${call}${blockedCall ? ` (or ${blockedCall} when blocked)` : ""} with the current completion contract`;
     const prompt = !call
       ? `${opening} Answer this same request again in plain text only. Do not repeat completed actions.`
@@ -2857,7 +2887,7 @@ async function startRuntime(input: {
         external_directory: externalDirectories,
       },
       mcp: {
-        paperclip: {
+        [OPENCODE_MCP_SERVER_NAME]: {
           type: "remote",
           url: bridge.url,
           enabled: true,

@@ -31,7 +31,7 @@ import {
 } from "../../contracts/runtime-context.js";
 import { createCodexTaskEnvelope } from "../../contracts/codex.js";
 import { openCodeProxyCompletionFeedback } from "../../cli/opencode-proxy-input.js";
-import { PRP_BLOCKER_ALREADY_REPORTED_MESSAGE, PRP_RESULT_ALREADY_ACCEPTED_MESSAGE } from "../../contracts/completion-result.js";
+import { PRP_BLOCKER_ALREADY_REPORTED_MESSAGE, PRP_BLOCK_TOOL_NAME, PRP_COMPLETION_TOOL_NAME, PRP_RESULT_ALREADY_ACCEPTED_MESSAGE } from "../../contracts/completion-result.js";
 import { CONFIGURED_ENVIRONMENT_KEYS, configuredEnvironmentProjection } from "../../configured-environment.js";
 import { createSanitizedOpenCodeRunnerEnvironment } from "../../live/runnerd-codex-transport.js";
 import { localIntegrityBoundaryGolden } from "../../../test-support/local-integrity-boundary-golden.js";
@@ -45,6 +45,7 @@ import {
   openCodeServerDriverInternals,
   openCodeSessionNewestTurnPage,
   resolvePinnedOpenCodeCommand,
+  alignOpenCodeCompletionToolNames,
 } from "./opencode-server-driver.js";
 import { harnessStateSessionDirectoryName } from "../harness-state-directory.js";
 
@@ -2745,9 +2746,13 @@ describe("OpenCodeServerDriver", () => {
     for await (const event of session.events()) {
       if (event.eventType === "turn.completed") break;
     }
-    expect(submittedPrompt).toMatchObject({
-      system: systemInstructions,
-    });
+    const modelFacingSystem = submittedPrompt?.system as string;
+    expect(modelFacingSystem).toContain("Read sibling.md");
+    expect(modelFacingSystem).toContain(`Read-only instruction sibling root: ${instructionRoot}`);
+    expect(modelFacingSystem).toContain("paperclip_paperclip_finish");
+    expect(modelFacingSystem).toContain("paperclip_paperclip_block");
+    expect(modelFacingSystem).not.toMatch(/(?<![\w])paperclip_finish\b/);
+    expect(modelFacingSystem).not.toMatch(/(?<![\w])paperclip_block\b/);
     // A prompt tools map replaces OpenCode's session permissions. Question is
     // enabled in config without overwriting the allow/ask/deny or path policy.
     expect(submittedPrompt).not.toHaveProperty("tools");
@@ -4608,5 +4613,34 @@ describe("OpenCodeServerDriver", () => {
     }).then(() => "provider unexpectedly started", (cause: unknown) => String(cause));
     expect(error).toContain("Gateway rejected [REDACTED]");
     expect(error).not.toContain(key);
+  });
+});
+
+describe("completion tool names in OpenCode instructions", () => {
+  const tools = [PRP_COMPLETION_TOOL_NAME, PRP_BLOCK_TOOL_NAME];
+
+  it("converts both completion tool names to the names OpenCode registers", () => {
+    expect(alignOpenCodeCompletionToolNames(
+      "Finish with `paperclip_finish` or `paperclip_block` when blocked.",
+      tools,
+    )).toBe("Finish with `paperclip_paperclip_finish` or `paperclip_paperclip_block` when blocked.");
+  });
+
+  it("converts only the completion tool that is present", () => {
+    expect(alignOpenCodeCompletionToolNames("Call paperclip_finish.", [PRP_COMPLETION_TOOL_NAME]))
+      .toBe("Call paperclip_paperclip_finish.");
+    expect(alignOpenCodeCompletionToolNames("Call paperclip_block.", [PRP_BLOCK_TOOL_NAME]))
+      .toBe("Call paperclip_paperclip_block.");
+  });
+
+  it("is idempotent", () => {
+    const once = alignOpenCodeCompletionToolNames("Call paperclip_finish.", tools);
+    expect(once).toBe("Call paperclip_paperclip_finish.");
+    expect(alignOpenCodeCompletionToolNames(once, tools)).toBe("Call paperclip_paperclip_finish.");
+  });
+
+  it("leaves unrelated text unchanged", () => {
+    const text = "Read sibling.md, then answer. No completion tool is mentioned.";
+    expect(alignOpenCodeCompletionToolNames(text, tools)).toBe(text);
   });
 });

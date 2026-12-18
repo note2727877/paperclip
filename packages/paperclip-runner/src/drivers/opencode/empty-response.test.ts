@@ -185,7 +185,7 @@ it.each(["reply", "reply-no-completion-tools", "reply-no-finish", "reply-tool-fi
       // Text first, so a chat reply survives a dropped call; then the
       // completion call that an execution task needs to settle.
       expect(JSON.stringify(prompts[2]!.parts)).toContain("Start this response with a short plain-text final answer");
-      expect(JSON.stringify(prompts[2]!.parts)).toContain("After that text, submit paperclip_finish");
+      expect(JSON.stringify(prompts[2]!.parts)).toContain("After that text, submit paperclip_paperclip_finish");
     }
     if (mode.startsWith("tool-work-text-") || mode.startsWith("single-correction-") || mode === "tool-work-first-correction-finish-markup" || mode === "finish-markup-first-reply") {
       // The textual call never reaches the person. Only an answer on the turn's
