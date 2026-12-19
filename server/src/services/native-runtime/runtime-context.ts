@@ -5,6 +5,7 @@ import { readInstalledSkills, type InstalledRuntimeSkill } from "../../modules/s
 import { skillAccessService } from "../skill-access.js";
 import { readFileWithinFolder } from "@paperclipai/adapter-utils/folder-files";
 import { runtimeAssetPaths, withRuntimeAssetUse, removeRuntimeAssetTree } from "./runtime-asset-retention.js";
+import { authorizedSkillPackage, type AuthorizedSkillPackage } from "./remote-skill-delivery.js";
 import {
   cachedSkillAsset,
   installedSkillAvailable,
@@ -493,6 +494,7 @@ export async function rehydratePinnedSkillAssets(
   binding: { companyId: string; runId: string; agentId: string },
   context: NativeRuntimeContextSnapshot,
   repairPath?: string,
+  packages?: Map<number, AuthorizedSkillPackage>,
 ): Promise<NativeRuntimeContextSnapshot> {
   if (!context.skills.length) return context;
   const [run] = await db.select({ responsibleUserId: heartbeatRuns.responsibleUserId,
@@ -517,7 +519,7 @@ export async function rehydratePinnedSkillAssets(
       store.remember(version, receipt);
     }
     if (ids.some(id => !versions.has(id))) throw new Error("Pinned skill version is unavailable for recovery");
-    const skills = await Promise.all(context.skills.map(async skill => {
+    const skills = await Promise.all(context.skills.map(async (skill, index) => {
       if (!skill.versionId) {
         // Earlier runs can have local-only assets. Migrated ones use their durable receipts.
         if (!run.runnerProfileJson?.nativeRuntimeSkillPreservation) return skill;
@@ -528,6 +530,19 @@ export async function rehydratePinnedSkillAssets(
         throw new Error("Skill recovery differs from the admitted version selection");
       }
       const version = versions.get(skill.versionId)!;
+      if (packages) {
+        const authorized = await authorizedSkillPackage(db, version, index, skill.bundle);
+        if (authorized) {
+          // Bind the saved v1 digest to the authorized version before exposing
+          // a transfer. Older mode projections still use the original installer.
+          const canonical = await describeSkillVersion(db, version);
+          if (canonical.digest === skill.bundle.digest && canonical.manifestDigest === skill.bundle.manifestDigest
+            && canonical.fileCount === skill.bundle.fileCount && canonical.totalBytes === skill.bundle.totalBytes) {
+            packages.set(index, authorized);
+            return skill;
+          }
+        }
+      }
       const bundle = await installSkillVersion(db, version, skill.bundle, repairPath);
       return { ...skill, bundle };
     }));
@@ -545,7 +560,7 @@ export async function prepareRuntimeContextSource(
   db: Db,
   binding: { companyId: string; runId: string; agentId: string },
   context: NativeRuntimeContextSnapshot,
-  options: { deferUntilStaged: boolean },
+  options: { deferUntilStaged: boolean; remoteLaunch?: boolean },
 ) {
   // Defer only when preparation already checked access to every admitted skill:
   // each one is pinned to its exact version in the run's saved selection.
@@ -558,10 +573,12 @@ export async function prepareRuntimeContextSource(
           && context.skills.every(skill => skill.versionId && (pins as Record<string, unknown>)[skill.key] === skill.versionId));
       })
     : options.deferUntilStaged;
-  let staged = pinned ? null : await rehydratePinnedSkillAssets(db, binding, context);
+  let staged = pinned || options.remoteLaunch ? null : await rehydratePinnedSkillAssets(db, binding, context);
   return {
     described: staged ?? context,
-    forStaging: async () => (staged ??= await rehydratePinnedSkillAssets(db, binding, context)),
+    forStaging: async (packages?: Map<number, AuthorizedSkillPackage>) => packages
+      ? rehydratePinnedSkillAssets(db, binding, context, undefined, packages)
+      : (staged ??= await rehydratePinnedSkillAssets(db, binding, context)),
   };
 }
 
