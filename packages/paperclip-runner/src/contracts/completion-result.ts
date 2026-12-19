@@ -88,7 +88,7 @@ const completionClaimSchema = {
         additionalProperties: false,
         required: ["criterionId", "status", "evidenceRefs"],
         properties: {
-          criterionId: { type: "string", minLength: 1 },
+          criterionId: { type: "string", minLength: 1, description: "Use criterion IDs from the current Paperclip completion contract. Every criterion ID must match the contract exactly, and each contract criterion must be included exactly once. Do not invent, rename, substitute or add criterion IDs, and do not use criterion IDs from previous issues or runs." },
           status: { enum: ["satisfied", "not_satisfied", "unknown"] },
           evidenceRefs: { type: "array", items: { type: "string" } },
         },

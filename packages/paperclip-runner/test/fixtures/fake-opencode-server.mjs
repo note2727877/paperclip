@@ -296,6 +296,8 @@ async function callTerminalTool(promptBody, signal) {
     const bad = structuredClone(result);
     bad.completionClaim.criteria = String(prompt.message).includes("repair-criteria-missing") ? []
       : String(prompt.message).includes("repair-criteria-duplicate") ? [...result.completionClaim.criteria, ...result.completionClaim.criteria]
+      : String(prompt.message).includes("repair-criteria-extra") ? [...result.completionClaim.criteria, { criterionId: "invented-extra", status: "satisfied", evidenceRefs: [] }]
+      : String(prompt.message).includes("repair-criteria-renamed") ? result.completionClaim.criteria.map((criterion) => ({ ...criterion, criterionId: `renamed-${criterion.criterionId}` }))
       : [{ criterionId: "invented", status: "satisfied", evidenceRefs: [] }];
     const rejected = await mcpRequest("tools/call", { name: "paperclip_finish", arguments: bad });
     await writeFile(join(process.env.XDG_DATA_HOME, "fake-criteria-repair.json"), JSON.stringify(rejected));

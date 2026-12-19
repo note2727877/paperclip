@@ -10,6 +10,7 @@ import {
   PRP_BLOCK_RESULT_PROVIDER_INPUT_SCHEMA,
   PRP_BLOCK_TOOL_DESCRIPTION,
   PRP_COMPLETION_RESULT_BRIDGE_INPUT_SCHEMA,
+  PRP_COMPLETION_RESULT_ADVERTISED_INPUT_SCHEMA,
   PRP_COMPLETION_RESULT_OUTPUT_SCHEMA,
   PRP_COMPLETION_RESULT_PROVIDER_INPUT_SCHEMA,
   PRP_COMPLETION_TOOL_DESCRIPTION,
@@ -241,6 +242,20 @@ describe("provider-neutral completion result schema", () => {
       ...yielded, continuation: { ...yielded.continuation, kind: "same_agent" },
     })).toBe(false);
     expect(providerValidate({ ...yielded, evidence: undefined })).toBe(false);
+  });
+
+  it("documents the exact criterion-ID contract without changing the criterion shape", () => {
+    for (const schema of [PRP_COMPLETION_RESULT_PROVIDER_INPUT_SCHEMA, PRP_COMPLETION_RESULT_ADVERTISED_INPUT_SCHEMA, PRP_COMPLETION_RESULT_OUTPUT_SCHEMA]) {
+      const criterion = (schema.properties.completionClaim as any).properties.criteria.items;
+      expect(criterion.required).toEqual(["criterionId", "status", "evidenceRefs"]);
+      expect(criterion.additionalProperties).toBe(false);
+      const description = criterion.properties.criterionId.description as string;
+      expect(description).toContain("current Paperclip completion contract");
+      expect(description).toContain("match the contract exactly");
+      expect(description).toContain("exactly once");
+      expect(description).toContain("Do not invent, rename, substitute or add");
+      expect(description).toContain("previous issues or runs");
+    }
   });
 
   it("admits known smaller-model aliases at the provider boundary for canonical normalization", () => {
