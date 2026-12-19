@@ -65,7 +65,7 @@ export async function assertAiConnectionCreateAccess(
   companyId: string,
   input: Pick<
     AiConnectionLoginIntent,
-    "ownership" | "allAgents" | "agentIds" | "connectionId"
+    "ownership" | "allAgents" | "agentIds" | "connectionId" | "agentId"
   >,
 ) {
   assertBoardOrAgent(req);
@@ -100,6 +100,19 @@ export async function assertAiConnectionCreateAccess(
   const membership = (req.actor.type === "agent" ? req.actor.onBehalfOfMemberships : req.actor.memberships)?.find(
     (m) => m.companyId === companyId && m.status === "active",
   );
+  if (input.ownership === "agent") {
+    if (!input.agentId) throw unprocessable("Agent-owned connections require the agent ID");
+    if (
+      !(
+        await accessService(db).decide({
+          actor: req.actor,
+          action: "agent_config:update",
+          resource: { type: "agent", companyId, agentId: input.agentId },
+        })
+      ).allowed
+    )
+      throw forbidden("You cannot configure this agent");
+  }
   const manager = await canManageAiConnections(db, req, companyId);
   if (
     !input.connectionId &&

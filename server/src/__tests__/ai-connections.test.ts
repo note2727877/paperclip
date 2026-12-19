@@ -4092,3 +4092,86 @@ function deferredSignal() {
   const promise = new Promise<void>(done => { resolve = done; });
   return { promise, resolve };
 }
+
+describe("agent-owned AI connections", () => {
+  const agentOther = randomUUID();
+  const agentTerminated = randomUUID();
+  const foreignAgent = randomUUID();
+
+  beforeAll(async () => {
+    await db.insert(agents).values([
+      { id: agentOther, companyId, name: "Agent Other", adapterType: "claude_local" },
+      { id: agentTerminated, companyId, name: "Agent Terminated", adapterType: "claude_local", status: "terminated" },
+      { id: foreignAgent, companyId: otherCompanyId, name: "Foreign Agent", adapterType: "claude_local" },
+    ]);
+  });
+
+  const agentOwned = (agent: string, name: string) => service.save(companyId, "alice", {
+    provider: "anthropic", method: "api_key", ownership: "agent", agentId: agent,
+    name, apiKey: "fixture-agent", agentIds: [], allAgents: false,
+  }, `fixture-${name}`);
+
+  it("creates an agent grant with the exact subject, per_agent policy and no organization grant", async () => {
+    const account = await agentOwned(agentId, "Agent owned create");
+    const grants = await db.select().from(connectionGrants).where(eq(connectionGrants.connectionId, account.connectionId));
+    expect(grants).toHaveLength(1);
+    expect(grants[0]).toMatchObject({ kind: "agent", subjectAgentId: agentId, subjectUserId: null, isDefault: false });
+    const [connection] = await db.select().from(toolConnections).where(eq(toolConnections.id, account.connectionId));
+    expect(connection.credentialPolicy).toBe("per_agent");
+    const defaults = await db.select().from(aiProviderDefaults).where(eq(aiProviderDefaults.grantId, account.grantId));
+    expect(defaults).toHaveLength(0);
+  });
+
+  it("serves its own agent and denies another agent with the same responsible user", async () => {
+    const account = await agentOwned(agentId, "Agent owned select");
+    const binding = { provider: "anthropic", method: "api_key", mode: "agent", connectionId: account.connectionId, grantId: account.grantId } as const;
+    const base = { companyId, userId: "alice", adapterType: "claude_local", binding };
+    await expect(service.select({ ...base, agentId })).resolves.toMatchObject({ grant: { id: account.grantId } });
+    await expect(service.select({ ...base, agentId: agentOther })).rejects.toThrow(/another agent/);
+  });
+
+  it("denies another agent that reuses the grant through a different binding mode", async () => {
+    const account = await agentOwned(agentId, "Agent owned cross mode");
+    const binding = { provider: "anthropic", method: "api_key", mode: "delegated", connectionId: account.connectionId, grantId: account.grantId } as const;
+    await expect(service.select({ companyId, userId: "alice", agentId: agentOther, adapterType: "claude_local", binding }))
+      .rejects.toThrow(/another agent/);
+  });
+
+  it("rejects agent ownership without an agent ID", async () => {
+    await expect(service.save(companyId, "alice", {
+      provider: "anthropic", method: "api_key", ownership: "agent", name: "missing agent",
+      apiKey: "fixture", agentIds: [], allAgents: false,
+    } as never, "fixture")).rejects.toThrow(/agent ID/);
+  });
+
+  it("rejects an agent outside the company", async () => {
+    await expect(agentOwned(foreignAgent, "Foreign agent connection")).rejects.toThrow(/Agent not found/);
+  });
+
+  it("denies a terminated agent its own grant", async () => {
+    const account = await agentOwned(agentTerminated, "Terminated agent connection");
+    const binding = { provider: "anthropic", method: "api_key", mode: "agent", connectionId: account.connectionId, grantId: account.grantId } as const;
+    await expect(service.select({ companyId, userId: "alice", agentId: agentTerminated, adapterType: "claude_local", binding }))
+      .rejects.toThrow(/cannot use its AI connection/);
+  });
+
+  it("denies a revoked agent grant", async () => {
+    const account = await agentOwned(agentId, "Revoked agent connection");
+    await db.update(connectionGrants).set({ status: "revoked" }).where(eq(connectionGrants.id, account.grantId));
+    const binding = { provider: "anthropic", method: "api_key", mode: "agent", connectionId: account.connectionId, grantId: account.grantId } as const;
+    await expect(service.select({ companyId, userId: "alice", agentId, adapterType: "claude_local", binding }))
+      .rejects.toThrow();
+  });
+
+  it("preserves ownership and subject on reconnect", async () => {
+    const account = await agentOwned(agentId, "Reconnect agent connection");
+    const reconnected = await service.save(companyId, "alice", {
+      provider: "anthropic", method: "api_key", ownership: "agent", agentId,
+      name: "Reconnect agent connection", apiKey: "fixture-agent-2", connectionId: account.connectionId,
+      agentIds: [], allAgents: false,
+    }, "fixture-agent-2");
+    expect(reconnected.grantId).toBe(account.grantId);
+    const [grant] = await db.select().from(connectionGrants).where(eq(connectionGrants.id, account.grantId));
+    expect(grant).toMatchObject({ kind: "agent", subjectAgentId: agentId, status: "active" });
+  });
+});

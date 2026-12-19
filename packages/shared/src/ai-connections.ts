@@ -65,6 +65,15 @@ export const aiConnectionBindingSchema = z.discriminatedUnion("mode", [
       grantId: z.string().uuid(),
     })
     .strict(),
+  z
+    .object({
+      ...requirement,
+      // Explicit agent-owned selection. Only the named agent may use it.
+      mode: z.literal("agent"),
+      connectionId: z.string().uuid(),
+      grantId: z.string().uuid(),
+    })
+    .strict(),
 ]);
 export type AiConnectionBinding = z.infer<typeof aiConnectionBindingSchema>;
 export const aiConnectionMetadataSchema = z.object({ ...requirement, routing: aiProviderRoutingSchema.optional(), usePaidCredits: z.boolean().optional() }).strict();
@@ -250,7 +259,7 @@ export const createAiConnectionSchema = z
   .object({
     ...requirement,
     name: z.string().trim().min(1).max(160),
-    ownership: z.enum(["personal", "shared"]),
+    ownership: z.enum(["personal", "shared", "agent"]),
     routing: aiProviderRoutingSchema.optional(),
     apiKey: z.string().trim().min(1).max(32768).optional(),
     environmentId: z.string().uuid().nullable().optional(),
@@ -258,9 +267,17 @@ export const createAiConnectionSchema = z
     connectionId: z.string().uuid().optional(),
     agentIds: z.array(z.string().uuid()).max(1000).default([]),
     allAgents: z.boolean().default(false),
+    // Required for agent-owned connections: the one agent this credential belongs to.
+    agentId: z.string().uuid().optional(),
   })
   .strict()
   .superRefine((v, ctx) => {
+    if (v.ownership === "agent" && !v.agentId)
+      ctx.addIssue({ code: "custom", path: ["agentId"], message: "Agent-owned connections require the agent ID" });
+    if (v.ownership !== "agent" && v.agentId)
+      ctx.addIssue({ code: "custom", path: ["agentId"], message: "Only agent-owned connections accept an agent ID" });
+    if (v.ownership === "agent" && (v.agentIds.length > 0 || v.allAgents))
+      ctx.addIssue({ code: "custom", path: ["agentIds"], message: "Agent-owned connections are installed only for their agent" });
     if (!AI_CONNECTION_CAPABILITIES[v.provider].methods[v.method])
       ctx.addIssue({ code: "custom", message: "Unsupported sign-in method" });
     if (v.routing && (v.method !== "api_key" || (v.routing.kind === "openrouter" && v.provider !== "openrouter") || (v.routing.kind === "bedrock" && v.provider !== "anthropic")))
@@ -290,10 +307,11 @@ export const aiConnectionLoginIntentSchema = z
     provider: z.enum(["anthropic", "openai", "xai", "google"]),
     method: z.literal("subscription"),
     name: z.string().trim().min(1).max(160),
-    ownership: z.enum(["personal", "shared"]),
+    ownership: z.enum(["personal", "shared", "agent"]),
     connectionId: z.string().uuid().optional(),
     agentIds: z.array(z.string().uuid()).max(1000).default([]),
     allAgents: z.boolean().default(false),
+    agentId: z.string().uuid().optional(),
   })
   .strict();
 export type AiConnectionLoginIntent = z.infer<

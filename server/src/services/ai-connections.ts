@@ -289,7 +289,7 @@ export function aiConnectionService(db: Db) {
     const { companyId, userId, agentId, binding } = input;
     // The grant-kind checks below cover only these three modes. Callers parse
     // the binding first, but an unknown mode must never skip those checks.
-    if (binding.mode !== "responsible_user" && binding.mode !== "shared" && binding.mode !== "delegated")
+    if (binding.mode !== "responsible_user" && binding.mode !== "shared" && binding.mode !== "delegated" && binding.mode !== "agent")
       throw aiConnectionConfigurationFailure("ai_connection_incompatible", "Select a supported AI connection mode");
     if (
       !isAiConnectionCompatible(
@@ -336,6 +336,20 @@ export function aiConnectionService(db: Db) {
     if (!row)
       throw aiConnectionConfigurationFailure("ai_connection_missing", "The selected AI connection is unavailable");
     const { connection, grant } = row;
+    // Agent-owned credentials are usable only by their subject agent, in every
+    // binding mode. This check precedes all other grant-kind checks so a caller
+    // cannot reach another agent's credential by choosing a different mode.
+    if (grant.kind === "agent" && grant.subjectAgentId !== agentId)
+      throw forbidden("This AI connection belongs to another agent");
+    if (grant.kind === "agent") {
+      const [subject] = await db
+        .select({ status: agents.status })
+        .from(agents)
+        .where(and(eq(agents.id, agentId), eq(agents.companyId, companyId)))
+        .limit(1);
+      if (!subject || subject.status === "terminated")
+        throw forbidden("This agent cannot use its AI connection");
+    }
     const metadata = aiConnectionMetadataSchema.safeParse(connection.config.ai);
     if (
       !metadata.success ||
@@ -384,6 +398,8 @@ export function aiConnectionService(db: Db) {
       throw forbidden("Select a company-shared account");
     if (binding.mode === "delegated" && grant.kind !== "user")
       throw forbidden("Select a personal account");
+    if (binding.mode === "agent" && (grant.kind !== "agent" || grant.subjectAgentId !== agentId))
+      throw forbidden("Select this agent's own AI account");
     const audience = await db
       .select()
       .from(connectionGrantMembers)
@@ -393,7 +409,9 @@ export function aiConnectionService(db: Db) {
       ));
     // The existing human-access permission is authoritative for every binding,
     // including old explicit personal selections. Agent delegation cannot bypass it.
-    if (!canUseCredential(grant, userId, audience)) {
+    // An agent-owned grant is authorized by the exact subject-agent match above,
+    // not by the responsible user's sharing settings.
+    if (grant.kind !== "agent" && !canUseCredential(grant, userId, audience)) {
       // Membership was checked above. A known user's sharing choice is an
       // operator action; absent identity must remain an unclassified denial.
       if (userId) throw aiConnectionCredentialNotSharedFailure({ connectionName: connection.name, grantId: grant.id });
@@ -686,6 +704,16 @@ export function aiConnectionService(db: Db) {
     const routing = "routing" in input ? input.routing : undefined;
     if (!(await membership(companyId, userId)))
       throw forbidden("An active company member must own this connection");
+    if (input.ownership === "agent") {
+      const agentId = (input as { agentId?: string }).agentId;
+      if (!agentId) throw unprocessable("Agent-owned connections require the agent ID");
+      const [agent] = await db
+        .select({ id: agents.id })
+        .from(agents)
+        .where(and(eq(agents.id, agentId), eq(agents.companyId, companyId)))
+        .limit(1);
+      if (!agent) throw notFound("Agent not found");
+    }
     const reconnect = input.connectionId
       ? (await rows(companyId)).find(
           (r) => r.connection.id === input.connectionId,
@@ -733,11 +761,15 @@ export function aiConnectionService(db: Db) {
         : isDeepStrictEqual(existingRouting, routing);
     if (reconnect && !routingMatchesReconnect)
       throw unprocessable("Reconnect must retain this connection’s routing. Create another connection to change its destination.");
+    const expectedGrantKind =
+      input.ownership === "personal" ? "user" : input.ownership === "agent" ? "agent" : "organization";
     if (
       reconnect &&
       ((reconnect.connection.config.ai as AiConnectionMetadata).method !==
         input.method ||
-        (reconnect.grant.kind === "user") !== (input.ownership === "personal"))
+        reconnect.grant.kind !== expectedGrantKind ||
+        (input.ownership === "agent" &&
+          reconnect.grant.subjectAgentId !== (input as { agentId?: string }).agentId))
     )
       throw unprocessable(
         "Reconnect cannot change the sign-in method or ownership",
@@ -950,7 +982,7 @@ export function aiConnectionService(db: Db) {
             transport: "runtime_auth",
             authKind: input.method === "api_key" ? "api_key" : "oauth",
             credentialPolicy:
-              input.ownership === "personal" ? "per_user" : "shared",
+              input.ownership === "personal" ? "per_user" : input.ownership === "agent" ? "per_agent" : "shared",
             status: "active",
             enabled: true,
             healthStatus: "ok",
@@ -1016,8 +1048,9 @@ export function aiConnectionService(db: Db) {
             id: grantId,
             companyId,
             connectionId: id,
-            kind: input.ownership === "personal" ? "user" : "organization",
+            kind: input.ownership === "personal" ? "user" : input.ownership === "agent" ? "agent" : "organization",
             subjectUserId: input.ownership === "personal" ? userId : null,
+            subjectAgentId: input.ownership === "agent" ? (input as { agentId?: string }).agentId ?? null : null,
             isDefault: input.ownership === "shared",
             providerTenant: accountLabel ? { name: accountLabel } : {},
             credentialSecretRefs: refs,
@@ -1032,7 +1065,9 @@ export function aiConnectionService(db: Db) {
         await tx.insert(aiProviderDefaults).values({ companyId, userId, provider: input.provider, grantId }).onConflictDoNothing();
       }
       if (!reconnect) {
-        const installs = input.allAgents
+        const installs = input.ownership === "agent"
+          ? [{ targetType: "agent" as const, targetId: (input as { agentId?: string }).agentId! }]
+          : input.allAgents
           ? [{ targetType: "company" as const, targetId: companyId }]
           : input.agentIds.map((targetId) => ({
               targetType: "agent" as const,
