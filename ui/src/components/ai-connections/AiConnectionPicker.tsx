@@ -71,7 +71,7 @@ export function AiConnectionPicker({
     agentId,
   ) : undefined;
   const select = (
-    mode: "shared",
+    mode: "shared" | "agent",
     connection: AiConnectionSummary,
   ) =>
     onChange({

@@ -302,6 +302,8 @@ export const createAiConnectionSchema = z
     }
   });
 export type CreateAiConnection = z.infer<typeof createAiConnectionSchema>;
+/** Wire shape before schema defaults: lets callers omit defaulted fields such as agentIds. */
+export type CreateAiConnectionInput = z.input<typeof createAiConnectionSchema>;
 
 export const aiConnectionLoginIntentSchema = z
   .object({
@@ -316,6 +318,10 @@ export const aiConnectionLoginIntentSchema = z
   })
   .strict();
 export type AiConnectionLoginIntent = z.infer<
+  typeof aiConnectionLoginIntentSchema
+>;
+/** Wire shape before schema defaults (agentIds). */
+export type AiConnectionLoginIntentInput = z.input<
   typeof aiConnectionLoginIntentSchema
 >;
 

@@ -88,15 +88,20 @@ export function CloudTrialExhaustedModal({
   }, [open, phase, companyId, status]);
 
   const migrateMutation = useMutation({
-    mutationFn: (binding: Exclude<AiConnectionBinding, { mode: "responsible_user" }>) =>
-      cloudInferenceApi.migrate(companyId, {
+    mutationFn: (binding: Exclude<AiConnectionBinding, { mode: "responsible_user" }>) => {
+      // An agent-owned grant cannot be migrated as personal or shared: select()
+      // rejects a delegated/shared binding to an agent grant. Refuse rather than
+      // create a binding the agent can never resolve.
+      if (binding.mode === "agent") throw new Error("Agent-owned connections cannot be migrated from this dialog. Manage them from the agent's own settings.");
+      return cloudInferenceApi.migrate(companyId, {
         connectionId: binding.connectionId,
         grantId: binding.grantId,
         provider: binding.provider,
         method: binding.method,
         ownership: binding.mode === "shared" ? "shared" : "personal",
         resumeBlockedWork: true,
-      }),
+      });
+    },
     onMutate: (binding) => {
       onMigrationStart?.();
       setLastBinding(binding);

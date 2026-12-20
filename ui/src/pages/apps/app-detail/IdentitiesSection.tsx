@@ -665,18 +665,23 @@ export function RevokeGrantDialog({
   onConfirm: () => void;
 }) {
   const personal = grant.kind === "user";
-  const title = personal
-    ? isOwnIdentity
-      ? `Revoke your ${providerName} identity?`
-      : `Revoke this ${providerName} identity?`
-    : "Revoke the organization identity?";
-  const body = personal
-    ? isOwnIdentity
-      ? "Agents will stop acting as you. Work that needs this identity can ask you to connect again."
-      : "Agents will stop acting as this person. They can connect again themselves; no one else can do it for them."
-    : credentialPolicy === "per_user"
-      ? "Installed agents lose this shared identity immediately."
-      : "Eligible members and installed agents will lose this shared identity immediately.";
+  const agentOwned = grant.kind === "agent";
+  const title = agentOwned
+    ? `Revoke this agent's ${providerName} identity?`
+    : personal
+      ? isOwnIdentity
+        ? `Revoke your ${providerName} identity?`
+        : `Revoke this ${providerName} identity?`
+      : "Revoke the organization identity?";
+  const body = agentOwned
+    ? "The owning agent loses this identity immediately. Other agents are unaffected."
+    : personal
+      ? isOwnIdentity
+        ? "Agents will stop acting as you. Work that needs this identity can ask you to connect again."
+        : "Agents will stop acting as this person. They can connect again themselves; no one else can do it for them."
+      : credentialPolicy === "per_user"
+        ? "Installed agents lose this shared identity immediately."
+        : "Eligible members and installed agents will lose this shared identity immediately.";
 
   return (
     <AlertDialog open onOpenChange={(open) => { if (!open) onCancel(); }}>

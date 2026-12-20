@@ -67,11 +67,13 @@ export function aiMethodLabel(provider: AiProvider, method: AiAuthMethod) {
 }
 
 export function aiConnectionDisplayLabel(connection: AiConnectionSummary) {
-  const personal = connection.ownership === "personal";
+  const ownershipLabel = connection.ownership === "personal"
+    ? "Personal"
+    : connection.ownership === "agent" ? "Agent owned" : "Company shared";
   return [
     connection.name,
     aiMethodLabel(connection.provider, connection.method),
-    personal ? "Personal" : "Company shared",
+    ownershipLabel,
     connection.accountLabel || connection.ownerName,
   ].filter(Boolean).join(" · ");
 }
@@ -140,6 +142,8 @@ export function bindingProblem(
     return "This connection is no longer available for this agent. Choose another connection.";
   if (binding.mode === "shared" && connection.ownership !== "shared")
     return "Choose a company-shared connection.";
+  if (binding.mode === "agent" && (connection.ownership !== "agent" || connection.ownerAgentId !== _agentId))
+    return "Choose this agent's own connection.";
   if (
     binding.mode === "delegated" &&
     (connection.ownership !== "personal" ||

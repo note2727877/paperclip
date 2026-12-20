@@ -1,7 +1,7 @@
 import { AI_CONNECTION_CAPABILITIES, adapterLoginCommandKey, pluginLoginChoices, environmentLoginRequiresAgent, environmentSupportsLoginPty } from "@paperclipai/shared";
 import { useMemo, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { type AiProvider, type AiAuthMethod, type AiConnectionLoginIntent } from "@paperclipai/shared";
+import { type AiProvider, type AiAuthMethod, type AiConnectionLoginIntent, type AiConnectionLoginIntentInput } from "@paperclipai/shared";
 import { AccountProviderTiles } from "../onboarding/ModelSourceTiles";
 import { AppLogo } from "@/pages/apps/AppLogo";
 import { ProviderAuthStep } from "@/components/provider-auth/ProviderAuthStep";
@@ -116,7 +116,7 @@ function SubscriptionConnectionStep({ defaultAccountDialog, connectPage, renderP
   const canLogin = loginAdapter !== undefined && environmentSupportsLoginPty(environment, caps.data, loginAdapter);
   const loading = [envs, caps, settings, experimental, general].some((query) => query.isPending) || (provider === "google" && health.isPending) || views.some((view) => view.kind === "reconnecting");
   const loadError = views.find((view) => view.kind === "error");
-  const intent: AiConnectionLoginIntent = { provider: provider as AiConnectionLoginIntent["provider"], method: "subscription", name, ownership, ...(ownership === "agent" ? {} : { agentIds }), allAgents: ownership === "agent" ? false : allAgents, connectionId, ...(ownership === "agent" && agentId ? { agentId } : {}) };
+  const intent: AiConnectionLoginIntentInput = { provider: provider as AiConnectionLoginIntent["provider"], method: "subscription", name, ownership, ...(ownership === "agent" ? {} : { agentIds }), allAgents: ownership === "agent" ? false : allAgents, connectionId, ...(ownership === "agent" && agentId ? { agentId } : {}) };
   const dialogFields = connectPage || (defaultAccountDialog && (provider === "anthropic" || provider === "openai"));
   const accountFields = <>{!hideName && <label className="grid gap-2 text-sm">Connection name<Input className={connectPage ? "h-auto px-4 py-3 md:leading-5" : undefined} value={name} onChange={(event) => setName(event.target.value)} disabled={Boolean(connectionId)} /></label>}{!providerDialog && (connectPage && defaults ? <div className="*:mt-0">{defaults}</div> : defaults)}</>;
   const cancelInFooter = Boolean(renderPageIntro) && draftMethod === "subscription";
@@ -150,7 +150,8 @@ function SubscriptionConnectionStep({ defaultAccountDialog, connectPage, renderP
       onBack={onCancel}
       onConnected={() => {}}
       managedAccount={{
-        intent,
+        // The server applies the agentIds default, so the wire intent may omit it.
+        intent: intent as AiConnectionLoginIntent,
         nameForMethod,
         onOtherModels,
         onComplete: (result) => {
