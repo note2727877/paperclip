@@ -192,4 +192,84 @@ describe("AiConnectionCredentialStep", () => {
       }),
     );
   });
+
+  it("creates an agent-owned API-key connection with the exact agent and no agentIds", async () => {
+    renderWithQuery(
+      <AiConnectionCredentialStep
+        companyId="company-1"
+        provider="github"
+        name="Agent Copilot"
+        ownership="agent"
+        agentId="agent-42"
+        agentIds={["agent-42"]}
+        allAgents={false}
+        onComplete={vi.fn()}
+        onCancel={vi.fn()}
+      />,
+    );
+    await flush();
+    await flush();
+    const input = container.querySelector<HTMLInputElement>('input[placeholder="github_pat_..."]');
+    const valueSetter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+    act(() => {
+      valueSetter?.call(input, "github_pat_agent_token");
+      input!.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    const connect = [...container.querySelectorAll("button")].find((button) => button.textContent?.trim() === "Connect");
+    act(() => connect!.click());
+    await flush();
+    const body = createAiConnection.mock.calls.at(-1)?.[1] as Record<string, unknown>;
+    expect(body).toMatchObject({ ownership: "agent", agentId: "agent-42", allAgents: false });
+    expect(body).not.toHaveProperty("agentIds");
+  });
+
+  it("keeps the personal API-key request unchanged", async () => {
+    renderWithQuery(
+      <AiConnectionCredentialStep
+        companyId="company-1"
+        provider="github"
+        name="Personal Copilot"
+        ownership="personal"
+        agentIds={["agent-1"]}
+        allAgents={true}
+        onComplete={vi.fn()}
+        onCancel={vi.fn()}
+      />,
+    );
+    await flush();
+    await flush();
+    const input = container.querySelector<HTMLInputElement>('input[placeholder="github_pat_..."]');
+    const valueSetter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+    act(() => {
+      valueSetter?.call(input, "github_pat_personal_token");
+      input!.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    const connect = [...container.querySelectorAll("button")].find((button) => button.textContent?.trim() === "Connect");
+    act(() => connect!.click());
+    await flush();
+    const body = createAiConnection.mock.calls.at(-1)?.[1] as Record<string, unknown>;
+    expect(body).toMatchObject({ ownership: "personal", agentIds: ["agent-1"], allAgents: true });
+    expect(body).not.toHaveProperty("agentId");
+  });
+
+  it("binds an agent-owned subscription intent to the exact agent without agentIds", async () => {
+    renderWithQuery(
+      <AiConnectionCredentialStep
+        companyId="company-1"
+        provider="openai"
+        name="Agent subscription"
+        ownership="agent"
+        agentId="agent-42"
+        agentIds={["agent-42"]}
+        allAgents={false}
+        onComplete={vi.fn()}
+        onCancel={vi.fn()}
+      />,
+    );
+    await flush();
+    await flush();
+    const props = agentProviderConnectionProps.mock.calls.at(-1)?.[0] as { managedAccount?: { intent?: Record<string, unknown> } };
+    expect(props.managedAccount?.intent).toMatchObject({ ownership: "agent", agentId: "agent-42", allAgents: false });
+    expect(props.managedAccount?.intent).not.toHaveProperty("agentIds");
+  });
 });

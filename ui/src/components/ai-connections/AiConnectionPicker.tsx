@@ -125,15 +125,15 @@ export function AiConnectionPicker({
                 <span className="block">Other users’ tasks use their own {AI_PROVIDERS[requirement.provider].name} connection.</span>
                 {!defaultCompatible && <span className="block">Incompatible with this harness and model.</span>}
               </> },
-              ...compatible.filter((connection) => connection.ownership === "shared").map((connection) => ({
+              ...compatible.filter((connection) => connection.ownership === "shared" || (connection.ownership === "agent" && connection.ownerAgentId === agentId)).map((connection) => ({
                 id: connection.id, name: connection.name,
                 disabled: Boolean(aiConnectionProblem(connection)),
-                description: <>Company shared · {aiMethodLabel(connection.provider, connection.method)}{connection.accountLabel ? <span className={ANALYTICS_MASK_CLASS}>{` · ${connection.accountLabel}`}</span> : ""}{aiConnectionProblem(connection) ? ` · ${aiConnectionProblem(connection)}` : ""}</>,
+                description: <>{connection.ownership === "agent" ? "Agent owned" : "Company shared"} · {aiMethodLabel(connection.provider, connection.method)}{connection.accountLabel ? <span className={ANALYTICS_MASK_CLASS}>{` · ${connection.accountLabel}`}</span> : ""}{aiConnectionProblem(connection) ? ` · ${aiConnectionProblem(connection)}` : ""}</>,
               })),
             ]}
             onSelect={(id) => {
               if (id === "responsible_user") { if (defaultCompatible) onChange({provider: requirement.provider, method: personalDefault?.method ?? requirement.method ?? ((requirement.provider === "openrouter" || requirement.provider === "github") ? "api_key" : "subscription"), mode: "responsible_user"}); }
-              else { const connection = compatible.find((item) => item.id === id); if (connection && !aiConnectionProblem(connection)) select("shared", connection); }
+              else { const connection = compatible.find((item) => item.id === id); if (connection && !aiConnectionProblem(connection)) select(connection.ownership === "agent" ? "agent" : "shared", connection); }
             }}
           />
           {problem && (

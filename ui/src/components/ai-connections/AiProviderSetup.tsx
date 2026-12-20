@@ -232,21 +232,22 @@ export function AiProviderSetup({
               .filter(Boolean)
               .map((id) => ({ id })),
           });
-      return aiConnectionsApi.create(
-        companyId,
-        createAiConnectionSchema.parse({
+      const payload = createAiConnectionSchema.parse({
           provider: nativeProvider,
           method: "api_key",
           name,
           ownership,
           ...(ownership === "agent" && agentOwnerId ? { agentId: agentOwnerId } : {}),
           allAgents: ownership === "agent" ? false : allAgents,
-          agentIds: [...agentIds],
+          agentIds: ownership === "agent" ? [] : [...agentIds],
           connectionId: reconnect?.id,
           routing,
           ...(!isPluginProvider && auth !== "none" ? { apiKey } : {}),
-        }),
-      );
+        });
+      // The shared schema defaults agentIds to []; an agent-owned request must
+      // not carry the property at all.
+      if (payload.ownership === "agent") delete (payload as { agentIds?: string[] }).agentIds;
+      return aiConnectionsApi.create(companyId, payload);
     },
     onSuccess: complete,
     onSettled: () => {
@@ -394,6 +395,7 @@ export function AiProviderSetup({
           ownership={ownership}
           allAgents={allAgents}
           agentIds={[...agentIds]}
+          agentId={agentOwnerId}
           environmentId={environmentId}
           onCancel={cancel}
           defaults={accessDefaults}

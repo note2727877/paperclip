@@ -37,6 +37,8 @@ type Props = {
   ownership: "personal" | "shared" | "agent";
   agentIds: string[];
   allAgents: boolean;
+  /** The one agent an agent-owned connection belongs to. */
+  agentId?: string;
   environmentId?: string;
   loginAgentId?: string;
   defaults?: ReactNode;
@@ -51,7 +53,7 @@ export function AiConnectionCredentialStep(props: Props) {
   return <SubscriptionConnectionStep {...props} />;
 }
 
-function SubscriptionConnectionStep({ defaultAccountDialog, connectPage, renderPageIntro, providerDialog, onOtherModels, advancedProviders, companyId, provider, initialMethod, fixedMethod, connectionId, name: initialName, hideName, nameForMethod, ownership, agentIds, allAgents, environmentId: suppliedEnvironmentId, loginAgentId, onComplete, onCancel, defaults, disabled }: Props) {
+function SubscriptionConnectionStep({ defaultAccountDialog, connectPage, renderPageIntro, providerDialog, onOtherModels, advancedProviders, companyId, provider, initialMethod, fixedMethod, connectionId, name: initialName, hideName, nameForMethod, ownership, agentIds, allAgents, agentId, environmentId: suppliedEnvironmentId, loginAgentId, onComplete, onCancel, defaults, disabled }: Props) {
   const [name, setName] = useState(initialName);
   const [draftMethod, setDraftMethod] = useState<"subscription" | "api">(initialMethod === "api_key" ? "api" : "subscription");
   const [draftKey, setDraftKey] = useState("");
@@ -114,7 +116,7 @@ function SubscriptionConnectionStep({ defaultAccountDialog, connectPage, renderP
   const canLogin = loginAdapter !== undefined && environmentSupportsLoginPty(environment, caps.data, loginAdapter);
   const loading = [envs, caps, settings, experimental, general].some((query) => query.isPending) || (provider === "google" && health.isPending) || views.some((view) => view.kind === "reconnecting");
   const loadError = views.find((view) => view.kind === "error");
-  const intent: AiConnectionLoginIntent = { provider: provider as AiConnectionLoginIntent["provider"], method: "subscription", name, ownership, agentIds, allAgents, connectionId };
+  const intent: AiConnectionLoginIntent = { provider: provider as AiConnectionLoginIntent["provider"], method: "subscription", name, ownership, ...(ownership === "agent" ? {} : { agentIds }), allAgents: ownership === "agent" ? false : allAgents, connectionId, ...(ownership === "agent" && agentId ? { agentId } : {}) };
   const dialogFields = connectPage || (defaultAccountDialog && (provider === "anthropic" || provider === "openai"));
   const accountFields = <>{!hideName && <label className="grid gap-2 text-sm">Connection name<Input className={connectPage ? "h-auto px-4 py-3 md:leading-5" : undefined} value={name} onChange={(event) => setName(event.target.value)} disabled={Boolean(connectionId)} /></label>}{!providerDialog && (connectPage && defaults ? <div className="*:mt-0">{defaults}</div> : defaults)}</>;
   const cancelInFooter = Boolean(renderPageIntro) && draftMethod === "subscription";
@@ -162,7 +164,7 @@ function SubscriptionConnectionStep({ defaultAccountDialog, connectPage, renderP
   return renderPageIntro ? <>{renderPageIntro(!cancelInFooter)}{form}</> : form;
 }
 
-function ApiKeyConnectionStep({ providerDialog, connectPage, onOtherModels, advancedProviders, companyId, provider, connectionId, name: initialName, hideName, nameForMethod, ownership, agentIds, allAgents, environmentId: suppliedEnvironmentId, defaults, disabled, onComplete, onCancel }: Props) {
+function ApiKeyConnectionStep({ providerDialog, connectPage, onOtherModels, advancedProviders, companyId, provider, connectionId, name: initialName, hideName, nameForMethod, ownership, agentIds, allAgents, agentId, environmentId: suppliedEnvironmentId, defaults, disabled, onComplete, onCancel }: Props) {
   const [name, setName] = useState(initialName);
   const [apiKey, setApiKey] = useState("");
   const client = useQueryClient();
@@ -173,7 +175,7 @@ function ApiKeyConnectionStep({ providerDialog, connectPage, onOtherModels, adva
   const environmentError = copilot ? envs.error?.message ?? settings.error?.message : undefined;
   const preparing = copilot && (envs.isPending || settings.isPending);
   const save = useMutation({
-    mutationFn: () => aiConnectionsApi.create(companyId, { provider, method: "api_key", name: connectionId ? name : nameForMethod?.("api_key") ?? name, ownership, agentIds, allAgents, connectionId, apiKey, ...(copilot ? { environmentId } : {}) }),
+    mutationFn: () => aiConnectionsApi.create(companyId, { provider, method: "api_key", name: connectionId ? name : nameForMethod?.("api_key") ?? name, ownership, ...(ownership === "agent" ? {} : { agentIds }), allAgents: ownership === "agent" ? false : allAgents, ...(ownership === "agent" && agentId ? { agentId } : {}), connectionId, apiKey, ...(copilot ? { environmentId } : {}) }),
     onSuccess: (result) => { void client.invalidateQueries({ queryKey: ["ai-connections", companyId] }); void client.invalidateQueries({ queryKey: ["tools"] }); onComplete({ ...result, method: "api_key" }); },
     onSettled: () => setApiKey(""),
   });

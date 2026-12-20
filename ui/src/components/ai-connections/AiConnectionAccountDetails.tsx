@@ -38,7 +38,7 @@ export function AiConnectionAccountDetails({ account, grant }: {
         <dt className="text-muted-foreground">Sign-in method</dt>
         <dd>{aiMethodLabel(account.provider, account.method)}</dd>
         <dt className="text-muted-foreground">Access</dt>
-        <dd>{account.ownership === "shared" ? "Company shared" : `Personal · ${account.ownerName ?? "Account owner"}`}</dd>
+        <dd>{account.ownership === "shared" ? "Company shared" : account.ownership === "agent" ? `Agent owned · ${account.ownerName ?? account.ownerAgentId ?? "Agent"}` : `Personal · ${account.ownerName ?? "Account owner"}`}</dd>
       </dl>
       {canLookUp && identity.isPending && <p role="status" className="text-xs text-muted-foreground">Checking account details…</p>}
       {message && <p role={retryable ? "alert" : undefined} className="text-xs text-muted-foreground">{message}</p>}
