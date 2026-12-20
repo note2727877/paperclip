@@ -150,6 +150,7 @@ export function AiProviderSetup({
   const accountsView = useQueryView(accounts);
   const canManageConnections = accounts.data?.canManageConnections ?? false;
   const ownership = reconnect?.ownership ?? ownershipChoice ?? (!agentId && canManageConnections ? "shared" : "personal");
+  const agentOwnerId = ownership === "agent" ? ([...agentIds][0] ?? agentId) : undefined;
   const allAgents = allAgentsChoice ?? (!agentId && canManageConnections);
   const agents = useQuery({
     queryKey: ["agents", companyId, "provider-access"],
@@ -238,8 +239,8 @@ export function AiProviderSetup({
           method: "api_key",
           name,
           ownership,
-          ...(ownership === "agent" && agentId ? { agentId } : {}),
-          allAgents,
+          ...(ownership === "agent" && agentOwnerId ? { agentId: agentOwnerId } : {}),
+          allAgents: ownership === "agent" ? false : allAgents,
           agentIds: [...agentIds],
           connectionId: reconnect?.id,
           routing,
@@ -333,12 +334,12 @@ export function AiProviderSetup({
       companyId={companyId}
       extra={advanced && !isPluginProvider ? modelSettings : undefined}
       agents={agents.data ?? []}
-      sentence={connectionDefaultSummarySentence({ grantKind: ownership === "shared" ? "organization" : "user", authKind: isPluginProvider || auth === "none" ? "none" : "api_key", installChoice: allAgents ? "all" : "specific", installCount: agentIds.size })}
+      sentence={connectionDefaultSummarySentence({ grantKind: ownership === "shared" ? "organization" : ownership === "agent" ? "agent" : "user", authKind: isPluginProvider || auth === "none" ? "none" : "api_key", installChoice: allAgents ? "all" : "specific", installCount: agentIds.size })}
       capabilities={{ canCreateOrganizationGrant: canManageConnections, canSetCompanyInstall: canManageConnections }}
       authKind={isPluginProvider || auth === "none" ? "none" : "api_key"}
-      grantKind={ownership === "shared" ? "organization" : "user"}
-      grantKinds={["user", "organization"]}
-      setGrantKind={kind => setOwnership(kind === "organization" ? "shared" : "personal")}
+      grantKind={ownership === "shared" ? "organization" : ownership === "agent" ? "agent" : "user"}
+      grantKinds={["user", "organization", "agent"]}
+      setGrantKind={kind => setOwnership(kind === "organization" ? "shared" : kind === "agent" ? "agent" : "personal")}
       installChoice={allAgents ? "all" : "specific"}
       setInstallChoice={choice => setAllAgents(choice === "all")}
       installAgentIds={agentIds}
@@ -396,7 +397,7 @@ export function AiProviderSetup({
           environmentId={environmentId}
           onCancel={cancel}
           defaults={accessDefaults}
-          disabled={!reconnect && ownership === "shared" && !allAgents && agentIds.size === 0}
+          disabled={!reconnect && ((ownership === "shared" && !allAgents && agentIds.size === 0) || (ownership === "agent" && !agentOwnerId))}
           onComplete={complete}
         />
       ) : (
@@ -587,6 +588,7 @@ export function AiProviderSetup({
               disabled={
                 save.isPending || accounts.isPending || accountsView.kind === "reconnecting" || accountsView.kind === "error" ||
                 (!reconnect && ownership === "shared" && !allAgents && agentIds.size === 0) ||
+                (!reconnect && ownership === "agent" && !agentOwnerId) ||
                 (isPluginProvider ? Boolean(selectedPlugin && !selectedPlugin.available) : (auth !== "none" && !apiKey.trim()))
               }
             >

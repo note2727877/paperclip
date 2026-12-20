@@ -9,17 +9,17 @@ const agents = ["Alpha", "Beta", "Gamma"].map(name => ({ id: name, name }));
 const host = document.createElement("div");
 let root: ReturnType<typeof createRoot>;
 
-function Access({ disabled = false }) {
+function Access({ disabled = false, grantKind = "user" }: { disabled?: boolean; grantKind?: "user" | "organization" | "agent" }) {
   const [ids, setIds] = useState(new Set(["Alpha"]));
   return <ConnectionAccessDefaults flat companyId="test" agents={agents} disabled={disabled}
-    sentence="Connects as you" authKind="api_key" grantKind="user" setGrantKind={() => {}}
+    sentence="Connects as you" authKind="api_key" grantKind={grantKind} setGrantKind={() => {}}
     installChoice="specific" setInstallChoice={() => {}} installAgentIds={ids} setInstallAgentIds={setIds} />;
 }
 
-function render(disabled = false) {
+function render(disabled = false, grantKind: "user" | "organization" | "agent" = "user") {
   document.body.append(host);
   root = createRoot(host);
-  flushSync(() => root.render(<Access disabled={disabled} />));
+  flushSync(() => root.render(<Access disabled={disabled} grantKind={grantKind} />));
 }
 
 function button(label: string) {
@@ -52,6 +52,20 @@ it("clears the search after adding and shares chip edits with the expanded picke
   expect(button("2 agents selected")).toBeTruthy();
   click("Remove Beta");
   expect(button("1 agent selected")).toBeTruthy();
+});
+
+it("offers agent identity and requires exactly one agent", () => {
+  render(false, "agent");
+  click("Change");
+  expect(document.body.textContent).toContain("Choose exactly one agent");
+  expect(document.body.textContent).toContain("cannot be shared with other agents");
+});
+
+it("keeps the personal install choice unchanged", () => {
+  render(false, "user");
+  click("Change");
+  expect(document.body.textContent).toContain("Just agents I pick");
+  expect(document.body.textContent).not.toContain("Choose exactly one agent");
 });
 
 it("disables adding and hides removal when editing is disabled", () => {

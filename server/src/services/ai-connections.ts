@@ -1324,6 +1324,12 @@ export function aiConnectionService(db: Db) {
   }
   /** Refresh only the selected vaulted identity, serializing rotation and reconnect. */
   async function refreshQuotaCredential(row: Parameters<typeof credential>[0], failedValue: string, signal: AbortSignal) {
+    // A subscription credential is refreshed on behalf of a person. An
+    // agent-owned grant has no person owner, so refreshing it here could rotate
+    // a credential without the owning agent's authority. Reject explicitly; the
+    // agent reconnects through its own run instead.
+    if (row.grant.kind === "agent")
+      throw unprocessable("Agent-owned subscription credentials cannot refresh outside the owning agent's run");
     return withAccountHomeSecretMutationLock(undefined, row.connection.companyId, async () => {
       const recovery = quotaCredentialRecovery(row.connection.companyId, row.grant.id);
       let replacement: { value: string; secretId: string; version: number; epoch: number; base: string; grantUpdatedAt: number; versionSelector: "latest" | number } | undefined;

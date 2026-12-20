@@ -4175,3 +4175,34 @@ describe("agent-owned AI connections", () => {
     expect(grant).toMatchObject({ kind: "agent", subjectAgentId: agentId, status: "active" });
   });
 });
+
+describe("agent-owned credential refresh", () => {
+  it("rejects agent-owned subscription refresh outside the owning agent run", async () => {
+    const account = await service.save(companyId, "alice", {
+      provider: "openai", method: "api_key", ownership: "agent", agentId,
+      name: "Agent owned refresh guard", apiKey: "fixture",
+      agentIds: [], allAgents: false,
+    }, "fixture");
+    const [row] = await db.select().from(connectionGrants).where(eq(connectionGrants.id, account.grantId));
+    await expect(service.refreshQuotaCredential(
+      { connection: (await db.select().from(toolConnections).where(eq(toolConnections.id, account.connectionId)))[0]!, grant: row! },
+      "failed-value", new AbortController().signal,
+    )).rejects.toThrow(/Agent-owned subscription credentials/);
+  });
+});
+
+describe("agent-owned secret separation", () => {
+  it("gives each agent-owned grant its own credential secret", async () => {
+    const first = await service.save(companyId, "alice", { provider: "anthropic", method: "api_key", ownership: "agent", agentId, name: "Secret separation A", apiKey: "fixture-a", agentIds: [], allAgents: false }, "fixture-a");
+    const secondAgent = randomUUID();
+    await db.insert(agents).values({ id: secondAgent, companyId, name: "Secret Agent B", adapterType: "claude_local" });
+    const second = await service.save(companyId, "alice", { provider: "anthropic", method: "api_key", ownership: "agent", agentId: secondAgent, name: "Secret separation B", apiKey: "fixture-b", agentIds: [], allAgents: false }, "fixture-b");
+    const [grantA] = await db.select().from(connectionGrants).where(eq(connectionGrants.id, first.grantId));
+    const [grantB] = await db.select().from(connectionGrants).where(eq(connectionGrants.id, second.grantId));
+    const refA = grantA!.credentialSecretRefs.find((ref) => ref.configPath === "ai.credential");
+    const refB = grantB!.credentialSecretRefs.find((ref) => ref.configPath === "ai.credential");
+    expect(refA?.secretId).toBeTruthy();
+    expect(refB?.secretId).toBeTruthy();
+    expect(refA?.secretId).not.toBe(refB?.secretId);
+  });
+});
