@@ -131,7 +131,7 @@ export function AiConnectionSelect({
     onChange({
       provider: connection.provider,
       method: connection.method,
-      mode: connection.ownership === "shared" ? "shared" : "delegated",
+      mode: connection.ownership === "shared" ? "shared" : connection.ownership === "agent" ? "agent" : "delegated",
       connectionId: connection.id,
       grantId: connection.grantId,
     } satisfies AiConnectionBinding);

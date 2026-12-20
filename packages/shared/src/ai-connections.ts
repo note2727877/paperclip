@@ -220,7 +220,8 @@ export interface AiManagedConnectionSummary {
   name: string;
   routing?: AiProviderRouting;
   accountLabel?: string;
-  ownership: "personal" | "shared";
+  ownership: "personal" | "shared" | "agent";
+  ownerAgentId?: string;
   ownerUserId?: string;
   ownerName?: string;
   isDefault: boolean;

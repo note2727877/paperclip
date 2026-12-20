@@ -125,7 +125,7 @@ export function AiProviderSetup({
   const [step, setStep] = useState(
     reconnect || initialProvider || initialPluginKey ? "connect" : "provider",
   );
-  const [ownershipChoice, setOwnership] = useState<"personal" | "shared">();
+  const [ownershipChoice, setOwnership] = useState<"personal" | "shared" | "agent">();
   const [allAgentsChoice, setAllAgents] = useState<boolean>();
   const [agentIds, setAgentIds] = useState(new Set(agentId ? [agentId] : []));
   const [protocol, setProtocol] = useState<AiProviderRouting["protocol"]>(
@@ -176,7 +176,7 @@ export function AiProviderSetup({
           : (provider ?? "openai");
   const name =
     reconnect?.name ??
-    `${ownership === "personal" ? "My" : "Company"} ${
+    `${ownership === "personal" ? "My" : ownership === "agent" ? "Agent" : "Company"} ${
       provider === "gateway" && baseUrl
         ? (() => {
             try {
@@ -197,7 +197,7 @@ export function AiProviderSetup({
     onComplete({
       provider: nativeProvider,
       method: result.method ?? "api_key",
-      mode: ownership === "shared" ? "shared" : "delegated",
+      mode: ownership === "shared" ? "shared" : ownership === "agent" ? "agent" : "delegated",
       ...result,
     });
   };
@@ -238,6 +238,7 @@ export function AiProviderSetup({
           method: "api_key",
           name,
           ownership,
+          ...(ownership === "agent" && agentId ? { agentId } : {}),
           allAgents,
           agentIds: [...agentIds],
           connectionId: reconnect?.id,

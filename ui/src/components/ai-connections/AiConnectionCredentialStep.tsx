@@ -34,7 +34,7 @@ type Props = {
   onOtherModels?: () => void;
   advancedProviders?: ReactNode;
   nameForMethod?: (method: AiAuthMethod) => string;
-  ownership: "personal" | "shared";
+  ownership: "personal" | "shared" | "agent";
   agentIds: string[];
   allAgents: boolean;
   environmentId?: string;

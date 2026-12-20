@@ -1,4 +1,4 @@
-import { Building2, UserRound } from "lucide-react";
+import { Bot, Building2, UserRound } from "lucide-react";
 import { aiConnectionCatalogSlug } from "@paperclipai/shared";
 import { AppLogo } from "@/pages/apps/AppLogo";
 import {
@@ -15,7 +15,7 @@ export function AiConnectionIdentity({
   connection: AiConnectionSummary;
 }) {
   const provider = AI_PROVIDERS[connection.provider];
-  const Icon = connection.ownership === "shared" ? Building2 : UserRound;
+  const Icon = connection.ownership === "shared" ? Building2 : connection.ownership === "agent" ? Bot : UserRound;
   return (
     <div className="flex min-w-0 items-start gap-3">
       <AppLogo name={provider.name} brandKey={aiConnectionCatalogSlug(connection.provider)} logoUrl={provider.logo} size={24} />
@@ -32,7 +32,9 @@ export function AiConnectionIdentity({
           <Icon aria-hidden className="size-3" />
           {connection.ownership === "shared"
             ? "Company shared"
-            : `Personal · ${connection.ownerName ?? "Account owner"}`}
+            : connection.ownership === "agent"
+              ? `Agent owned · ${connection.ownerName ?? connection.ownerAgentId ?? "Agent"}`
+              : `Personal · ${connection.ownerName ?? "Account owner"}`}
         </span>
       </div>
     </div>

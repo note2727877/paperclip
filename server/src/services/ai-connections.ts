@@ -111,7 +111,7 @@ export function aiConnectionService(db: Db) {
     userId: string,
     _agentId?: string,
   ): Promise<AiManagedConnectionSummary[]> {
-    const [accounts, defaults, members, owners] =
+    const [accounts, defaults, members, owners, agentOwners] =
       await Promise.all([
         rows(companyId),
         db
@@ -138,6 +138,10 @@ export function aiConnectionService(db: Db) {
               eq(companyMemberships.principalType, "user"),
             ),
           ),
+        db
+          .select({ id: agents.id, name: agents.name })
+          .from(agents)
+          .where(eq(agents.companyId, companyId)),
       ]);
     return accounts.flatMap(({ connection, grant }) => {
       const metadata = aiConnectionMetadataSchema.safeParse(
@@ -145,7 +149,11 @@ export function aiConnectionService(db: Db) {
       );
       if (!metadata.success) return [];
       const needsReconnect = aiSubscriptionNeedsIsolatedLogin(connection.config);
-      if (!canUseCredential(grant, userId, members.filter((m) => m.grantId === grant.id)))
+      const agentOwned = grant.kind === "agent";
+      // Agent-owned credentials are listed only to their owning agent and are
+      // never presented as a personal or company-shared account.
+      if (agentOwned ? !_agentId || grant.subjectAgentId !== _agentId
+        : !canUseCredential(grant, userId, members.filter((m) => m.grantId === grant.id)))
         return [];
       return [
         {
@@ -161,11 +169,14 @@ export function aiConnectionService(db: Db) {
           accountLabel: grant.providerTenant?.name,
           ...(needsReconnect ? { unavailableReason: "Reconnect with a separate sign-in to protect your existing terminal login." } : {}),
           ownership:
-            grant.kind === "user" ? ("personal" as const) : ("shared" as const),
+            grant.kind === "user" ? ("personal" as const) : grant.kind === "agent" ? ("agent" as const) : ("shared" as const),
           ownerUserId: grant.subjectUserId ?? undefined,
+          ownerAgentId: grant.subjectAgentId ?? undefined,
           ownerName:
-            owners.find((owner) => owner.id === grant.subjectUserId)?.name ??
-            (grant.subjectUserId === userId ? "You" : "Account owner"),
+            grant.kind === "agent"
+              ? agentOwners.find((owner) => owner.id === grant.subjectAgentId)?.name ?? "Agent"
+              : owners.find((owner) => owner.id === grant.subjectUserId)?.name ??
+                (grant.subjectUserId === userId ? "You" : "Account owner"),
           isDefault: defaults.some((d) => d.grantId === grant.id),
           status:
             grant.status === "revoked"
@@ -512,6 +523,17 @@ export function aiConnectionService(db: Db) {
       )).where(and(eq(toolConnections.companyId, input.companyId), eq(toolConnections.id, input.connectionId),
         eq(connectionGrants.id, input.grantId), eq(toolConnections.connectionPurpose, "ai"))).limit(1);
     if (!row) throw unprocessable("AI connection unavailable", { code: "connection_unavailable" });
+    if (row.grant.kind === "agent") {
+      if (row.grant.subjectAgentId !== input.agentId)
+        throw forbidden("This AI connection belongs to another agent");
+      const [subject] = await db
+        .select({ status: agents.status })
+        .from(agents)
+        .where(and(eq(agents.id, input.agentId), eq(agents.companyId, input.companyId)))
+        .limit(1);
+      if (!subject || subject.status === "terminated")
+        throw forbidden("This agent cannot use its AI connection");
+    }
     const metadata = aiConnectionMetadataSchema.safeParse(row.connection.config.ai);
     if (!metadata.success || metadata.data.provider !== "openai" || metadata.data.method !== "api_key" || metadata.data.routing)
       throw unprocessable("Image generation needs an OpenAI API-key connection", { code: "incompatible_connection" });
@@ -528,7 +550,7 @@ export function aiConnectionService(db: Db) {
     const audience = await db.select().from(connectionGrantMembers).where(and(
       eq(connectionGrantMembers.companyId, input.companyId), eq(connectionGrantMembers.grantId, input.grantId),
     ));
-    if (!canUseCredential(row.grant, input.userId, audience)) throw forbidden("Connection is not shared with this user");
+    if (row.grant.kind !== "agent" && !canUseCredential(row.grant, input.userId, audience)) throw forbidden("Connection is not shared with this user");
     const [install] = await db.select({ id: toolConnectionInstalls.id }).from(toolConnectionInstalls).where(and(
       eq(toolConnectionInstalls.companyId, input.companyId), eq(toolConnectionInstalls.connectionId, input.connectionId),
       or(and(eq(toolConnectionInstalls.targetType, "company"), eq(toolConnectionInstalls.targetId, input.companyId)),
