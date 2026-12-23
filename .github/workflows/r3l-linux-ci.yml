@@ -44,9 +44,7 @@ jobs:
         run: |
           set -o pipefail
           pnpm test:run:general -- --group general-server-without-chat \
-            --shard-index ${{ matrix.shard }} --shard-count 8 \
-            --reporter=default --reporter=json \
-            --outputFile=r3l-shard-${{ matrix.shard }}.json 2>&1 \
+            --shard-index ${{ matrix.shard }} --shard-count 8 2>&1 \
             | tee r3l-shard-${{ matrix.shard }}.log
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         if: always()
