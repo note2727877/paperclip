@@ -10,12 +10,16 @@ on:
         description: Exact source revision (branch/tag/sha)
         required: true
         type: string
+  # Branch-scoped push trigger: workflow_dispatch requires the file on the
+  # default branch, which this test-only branch deliberately does not touch.
+  push:
+    branches: [ r3l-test-validation ]
 
 permissions:
   contents: read
 
 concurrency:
-  group: r3l-linux-ci-${{ inputs.ref }}
+  group: r3l-linux-ci-${{ inputs.ref || github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -28,7 +32,7 @@ jobs:
       matrix: { shard: [0,1,2,3,4,5,6,7] }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with: { ref: "${{ inputs.ref }}", persist-credentials: false }
+        with: { ref: "${{ inputs.ref || github.sha }}", persist-credentials: false }
       - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86
         with: { version: 9.15.4 }
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
@@ -65,7 +69,7 @@ jobs:
           - { group: general-workspaces-c, task: "ci:db" }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with: { ref: "${{ inputs.ref }}", persist-credentials: false }
+        with: { ref: "${{ inputs.ref || github.sha }}", persist-credentials: false }
       - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86
         with: { version: 9.15.4 }
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
@@ -81,7 +85,7 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with: { ref: "${{ inputs.ref }}", persist-credentials: false }
+        with: { ref: "${{ inputs.ref || github.sha }}", persist-credentials: false }
       - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86
         with: { version: 9.15.4 }
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
@@ -101,7 +105,7 @@ jobs:
     timeout-minutes: 75
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with: { ref: "${{ inputs.ref }}", persist-credentials: false }
+        with: { ref: "${{ inputs.ref || github.sha }}", persist-credentials: false }
       - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86
         with: { version: 9.15.4 }
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
@@ -121,7 +125,7 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with: { ref: "${{ inputs.ref }}", persist-credentials: false }
+        with: { ref: "${{ inputs.ref || github.sha }}", persist-credentials: false }
       - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86
         with: { version: 9.15.4 }
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
