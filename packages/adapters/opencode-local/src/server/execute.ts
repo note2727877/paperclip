@@ -57,6 +57,7 @@ import {
   resolveLegacyPaperclipDesiredSkillNames,
 } from "@paperclipai/adapter-utils/server-utils";
 import { isOpenCodeUnknownSessionError, parseOpenCodeJsonl, createOpenCodeJsonlParser } from "./parse.js";
+import { detectProviderExhaustion, recoverySessionIdentity } from "./provider-recovery.js";
 import {
   ensureOpenCodeModelConfiguredAndAvailable,
   isTruthyEnvFlag,
@@ -773,6 +774,12 @@ export async function execute(ctx: AdapterExecutionContext): Promise<AdapterExec
           stderrLine ||
           `OpenCode exited with code ${synthesizedExitCode ?? -1}`;
         const modelId = model || null;
+        const providerExhaustion = detectProviderExhaustion({
+          stdout: attempt.proc.stdout,
+          stderr: attempt.proc.stderr,
+          parsedErrorMessage: parsedError || null,
+          exitCode: synthesizedExitCode,
+        });
 
         return {
           exitCode: synthesizedExitCode,
@@ -785,7 +792,7 @@ export async function execute(ctx: AdapterExecutionContext): Promise<AdapterExec
           // Forward the transport-level error code from the run-disposition seam.
           // A lost duplex control channel surfaces the typed `duplex_channel_lost`
           // code; every other result carries no code here.
-          errorCode: attempt.proc.errorCode ?? null,
+          errorCode: attempt.proc.errorCode ?? (providerExhaustion.exhausted ? "provider_free_exhausted" : null),
           usage: attempt.parsed.usageReported ? attempt.parsed.usage : undefined,
           sessionId: resolvedSessionId,
           sessionParams: resolvedSessionParams,
@@ -800,6 +807,18 @@ export async function execute(ctx: AdapterExecutionContext): Promise<AdapterExec
             adapterExecutionTimeout,
             stdout: attempt.proc.stdout,
             stderr: attempt.proc.stderr,
+            ...(providerExhaustion.exhausted
+              ? {
+                  providerExhaustion,
+                  recoverySession: recoverySessionIdentity({
+                    sessionId: resolvedSessionId,
+                    executionCwd: effectiveExecutionCwd,
+                    workspaceId: workspaceId || null,
+                    repoUrl: workspaceRepoUrl || null,
+                    repoRef: workspaceRepoRef || null,
+                  }),
+                }
+              : {}),
             ...(synthesizedExitCode === 0 && !attempt.proc.signal && attempt.parsed.finalResponseText
               ? { finalResponse: { disposition: "final", text: attempt.parsed.finalResponseText } }
               : {}),

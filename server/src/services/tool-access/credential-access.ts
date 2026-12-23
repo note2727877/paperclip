@@ -13,7 +13,7 @@ import { parseRemoteHttpEndpoint } from "../remote-http-endpoint-guard.js";
 import { REMOTE_URL_SECRET_CONFIG_PATH, remoteUrlCredentialMatchesPublicUrl } from "../remote-url-credentials.js";
 import { secretService } from "../secrets.js";
 import { connectionCredentialConfigPath as credentialRefConfigPath, connectionGrantCredentialRef } from "../connection-credentials.js";
-import { agentGrantScope } from "./connections/agent-grant.js";
+import { agentGrantScope, isExclusiveAgentConnection } from "./connections/agent-grant.js";
 
 import type { ToolAccessAudit } from "./audit.js";
 import type { VercelCredentialService } from "./vercel-credentials.js";
@@ -50,7 +50,8 @@ export function createConnectionCredentialAccess(db: Db, { secrets, audit, verce
   ): Promise<typeof connectionGrants.$inferSelect | null> {
     if (connection.credentialPolicy === "per_agent") {
       const agentId = actor?.actorType === "agent" ? actor.actorId : null;
-      if (actor?.actorType === "agent" && !agentId) {
+      const exclusive = isExclusiveAgentConnection(connection);
+      if ((exclusive || actor?.actorType === "agent") && !agentId) {
         throw unprocessable("This connection needs the agent's authorization", {
           code: "agent_authorization_required",
         });
@@ -62,7 +63,7 @@ export function createConnectionCredentialAccess(db: Db, { secrets, audit, verce
         eq(connectionGrants.connectionId, connection.id),
         eq(connectionGrants.kind, "agent"),
         eq(connectionGrants.status, "active"),
-        ...(agentId ? [agentGrantScope(db, agentId)] : []),
+        ...(agentId ? [agentGrantScope(db, agentId, { allowDelegation: !isExclusiveAgentConnection(connection) })] : []),
       )).limit(2);
       if (grants.length !== 1) {
         throw unprocessable(grants.length > 1

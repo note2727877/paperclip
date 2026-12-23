@@ -67,6 +67,25 @@ function canUseCredential(
   );
 }
 
+/**
+ * A per-agent connection is a dedicated identity: exactly one agent, its own
+ * grant, and no fallback to an organization or user grant. The inverse also
+ * holds: an agent grant never authorizes a shared connection.
+ */
+function assertGrantConnectionScope(
+  connection: { credentialPolicy: string },
+  grant: { kind: string; subjectAgentId: string | null },
+  agentId: string | null | undefined,
+) {
+  if (connection.credentialPolicy === "per_agent") {
+    if (!agentId) throw forbidden("This AI connection requires an agent identity");
+    if (grant.kind !== "agent" || grant.subjectAgentId !== agentId)
+      throw forbidden("This AI connection is dedicated to another agent");
+  }
+  if (grant.kind === "agent" && connection.credentialPolicy !== "per_agent")
+    throw forbidden("This AI connection has an invalid agent scope");
+}
+
 export function aiConnectionService(db: Db) {
   const secrets = secretService(db);
   async function membership(companyId: string, userId: string | null) {
@@ -347,6 +366,7 @@ export function aiConnectionService(db: Db) {
     if (!row)
       throw aiConnectionConfigurationFailure("ai_connection_missing", "The selected AI connection is unavailable");
     const { connection, grant } = row;
+    assertGrantConnectionScope(connection, grant, agentId);
     // Agent-owned credentials are usable only by their subject agent, in every
     // binding mode. This check precedes all other grant-kind checks so a caller
     // cannot reach another agent's credential by choosing a different mode.
@@ -479,6 +499,7 @@ export function aiConnectionService(db: Db) {
       )).where(and(eq(toolConnections.companyId, input.companyId), eq(toolConnections.id, input.connectionId),
         eq(connectionGrants.id, input.grantId), eq(toolConnections.connectionPurpose, "ai"))).limit(1);
     if (!row || row.grant.kind !== "organization") throw unprocessable("Shared AI connection unavailable", { code: "connection_unavailable" });
+    if (row.connection.credentialPolicy === "per_agent") throw unprocessable("Dedicated agent connections are not available for decisions", { code: "connection_unavailable" });
     const metadata = aiConnectionMetadataSchema.safeParse(row.connection.config.ai);
     const provider = metadata.success ? decisionProviderForConnection(metadata.data) : null;
     if (!provider) throw unprocessable("Connection does not support decisions", { code: "incompatible_connection" });
@@ -523,6 +544,7 @@ export function aiConnectionService(db: Db) {
       )).where(and(eq(toolConnections.companyId, input.companyId), eq(toolConnections.id, input.connectionId),
         eq(connectionGrants.id, input.grantId), eq(toolConnections.connectionPurpose, "ai"))).limit(1);
     if (!row) throw unprocessable("AI connection unavailable", { code: "connection_unavailable" });
+    assertGrantConnectionScope(row.connection, row.grant, input.agentId);
     if (row.grant.kind === "agent") {
       if (row.grant.subjectAgentId !== input.agentId)
         throw forbidden("This AI connection belongs to another agent");
@@ -570,6 +592,7 @@ export function aiConnectionService(db: Db) {
       )).where(and(eq(toolConnections.companyId, input.companyId), eq(toolConnections.id, input.connectionId),
         eq(connectionGrants.id, input.grantId), eq(toolConnections.connectionPurpose, "ai"))).limit(1);
     if (!row || row.grant.kind !== "organization") throw unprocessable("Shared AI connection unavailable", { code: "connection_unavailable" });
+    if (row.connection.credentialPolicy === "per_agent") throw unprocessable("Dedicated agent connections are not available for fast responses", { code: "connection_unavailable" });
     const metadata = aiConnectionMetadataSchema.safeParse(row.connection.config.ai);
     const provider = metadata.success && metadata.data.method === "api_key" && metadata.data.routing?.kind !== "plugin"
       ? metadata.data.provider
@@ -610,6 +633,7 @@ export function aiConnectionService(db: Db) {
       )).where(and(eq(toolConnections.companyId, input.companyId), eq(toolConnections.id, input.connectionId),
         eq(connectionGrants.id, input.grantId), eq(toolConnections.connectionPurpose, "ai"))).limit(1);
     if (!row || row.grant.kind !== "organization") throw unprocessable("Shared AI connection unavailable", { code: "connection_unavailable" });
+    if (row.connection.credentialPolicy === "per_agent") throw unprocessable("Dedicated agent connections are not available for prompt injection checks", { code: "connection_unavailable" });
     const metadata = aiConnectionMetadataSchema.safeParse(row.connection.config.ai);
     const provider = metadata.success && decisionProviderForConnection(metadata.data) === "openrouter" ? "openrouter" as const : null;
     if (!provider) throw unprocessable("Connection does not support prompt injection checks", { code: "incompatible_connection" });

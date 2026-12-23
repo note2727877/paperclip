@@ -1,0 +1,142 @@
+name: R3-L Linux CI (test-only)
+
+# Test-only verification of the authoritative R3-K release candidate.
+# Safety: workflow_dispatch only, contents:read, no secrets, no deploy, no DB
+# access, no registry push, no production credentials, no real inference.
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Exact source revision (branch/tag/sha)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: r3l-linux-ci-${{ inputs.ref }}
+  cancel-in-progress: false
+
+jobs:
+  server:
+    name: server (${{ matrix.shard }}/8)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix: { shard: [0,1,2,3,4,5,6,7] }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { ref: "${{ inputs.ref }}", persist-credentials: false }
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86
+        with: { version: 9.15.4 }
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with: { node-version-file: .nvmrc, package-manager-cache: false }
+      - run: pnpm install --frozen-lockfile
+      - name: Server shard
+        timeout-minutes: 45
+        shell: bash
+        run: |
+          set -o pipefail
+          pnpm test:run:general -- --group general-server-without-chat \
+            --shard-index ${{ matrix.shard }} --shard-count 8 \
+            --reporter=default --reporter=json \
+            --outputFile=r3l-shard-${{ matrix.shard }}.json 2>&1 \
+            | tee r3l-shard-${{ matrix.shard }}.log
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        if: always()
+        with:
+          name: r3l-shard-${{ matrix.shard }}
+          path: r3l-shard-${{ matrix.shard }}.*
+          retention-days: 30
+
+  general:
+    name: ${{ matrix.group }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { group: general-chat, task: "ci:chat" }
+          - { group: general-workspaces-a, task: "ci:workspaces-a" }
+          - { group: general-workspaces-b, task: "ci:workspaces-b" }
+          - { group: general-workspaces-c, task: "ci:db" }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { ref: "${{ inputs.ref }}", persist-credentials: false }
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86
+        with: { version: 9.15.4 }
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with: { node-version-file: .nvmrc, package-manager-cache: false }
+      - run: pnpm install --frozen-lockfile
+      - name: Run grouped general suite
+        shell: bash
+        run: pnpm test:run:general -- --group '${{ matrix.group }}'
+
+  typecheck:
+    name: typecheck (aggregate)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { ref: "${{ inputs.ref }}", persist-credentials: false }
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86
+        with: { version: 9.15.4 }
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with: { node-version-file: .nvmrc, package-manager-cache: false }
+      - run: pnpm install --frozen-lockfile
+      - name: Aggregate TypeScript typecheck
+        timeout-minutes: 50
+        shell: bash
+        run: pnpm typecheck 2>&1 | tee r3l-typecheck.log
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        if: always()
+        with: { name: r3l-typecheck, path: r3l-typecheck.log, retention-days: 30 }
+
+  build:
+    name: build (production)
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { ref: "${{ inputs.ref }}", persist-credentials: false }
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86
+        with: { version: 9.15.4 }
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with: { node-version-file: .nvmrc, package-manager-cache: false }
+      - run: pnpm install --frozen-lockfile
+      - name: Production build
+        timeout-minutes: 65
+        shell: bash
+        run: pnpm build 2>&1 | tee r3l-build.log
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        if: always()
+        with: { name: r3l-build, path: r3l-build.log, retention-days: 30 }
+
+  rust:
+    name: rust (paperclip-runner checks)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { ref: "${{ inputs.ref }}", persist-credentials: false }
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86
+        with: { version: 9.15.4 }
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with: { node-version-file: .nvmrc, package-manager-cache: false }
+      - name: Install pinned Rust toolchain from rust-toolchain.toml
+        shell: bash
+        run: |
+          rustup show
+          rustc --version
+          cargo --version
+      - run: pnpm install --frozen-lockfile
+      - name: Required Rust checks
+        timeout-minutes: 50
+        shell: bash
+        run: pnpm --filter ./packages/paperclip-runner run check:runner 2>&1 | tee r3l-rust.log
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        if: always()
+        with: { name: r3l-rust, path: r3l-rust.log, retention-days: 30 }

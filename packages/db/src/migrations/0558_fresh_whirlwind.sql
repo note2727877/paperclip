@@ -1,0 +1,1 @@
+CREATE UNIQUE INDEX IF NOT EXISTS "connection_grants_active_agent_per_connection_uq" ON "connection_grants" USING btree ("connection_id") WHERE "connection_grants"."subject_agent_id" is not null and "connection_grants"."status" = 'active';

@@ -275,6 +275,7 @@ export const connectionGrants = pgTable(
     unique("connection_grants_company_id_uq").on(table.companyId, table.id),
     uniqueIndex("connection_grants_user_uq").on(table.connectionId, table.subjectUserId),
     uniqueIndex("connection_grants_agent_uq").on(table.connectionId, table.subjectAgentId),
+    uniqueIndex("connection_grants_active_agent_per_connection_uq").on(table.connectionId).where(sql`${table.subjectAgentId} is not null and ${table.status} = 'active'`),
     uniqueIndex("connection_grants_default_uq").on(table.connectionId).where(sql`${table.isDefault} = true and ${table.kind} = 'organization'`),
   ],
 );

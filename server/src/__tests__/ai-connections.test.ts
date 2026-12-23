@@ -4176,6 +4176,109 @@ describe("agent-owned AI connections", () => {
   });
 });
 
+describe("agent connection exclusivity", () => {
+  const secondAgent = randomUUID();
+  beforeAll(async () => {
+    await db.insert(agents).values({ id: secondAgent, companyId, name: "Second Agent", adapterType: "claude_local" });
+  });
+  const agentOwned = (agent: string, name: string) =>
+    service.save(companyId, "alice", {
+      provider: "anthropic", method: "api_key", ownership: "agent", agentId: agent,
+      name, apiKey: "fixture-agent", agentIds: [], allAgents: false,
+    }, `fixture-${name}`);
+  const selectAs = (account: { connectionId: string; grantId: string }, agent: string, mode: "agent" | "shared" | "delegated" = "agent") =>
+    service.select({
+      companyId, userId: "alice", agentId: agent, adapterType: "claude_local",
+      binding: { provider: "anthropic", method: "api_key", mode, connectionId: account.connectionId, grantId: account.grantId },
+    });
+
+  it("denies an organization grant on a per-agent connection even in shared mode", async () => {
+    const account = await agentOwned(agentId, "Exclusive org fallback");
+    const organizationGrantId = randomUUID();
+    await db.insert(connectionGrants).values({
+      id: organizationGrantId, companyId, connectionId: account.connectionId, kind: "organization",
+      subjectUserId: null, subjectAgentId: null, isDefault: false, status: "active", credentialSecretRefs: [],
+    });
+    await expect(service.select({
+      companyId, userId: "alice", agentId, adapterType: "claude_local",
+      binding: { provider: "anthropic", method: "api_key", mode: "shared", connectionId: account.connectionId, grantId: organizationGrantId },
+    })).rejects.toThrow(/dedicated to another agent/);
+  });
+
+  it("denies a per-agent connection with no agent identity", async () => {
+    const account = await agentOwned(agentId, "Exclusive missing identity");
+    await expect(service.select({
+      companyId, userId: "alice", agentId: undefined as unknown as string, adapterType: "claude_local",
+      binding: { provider: "anthropic", method: "api_key", mode: "agent", connectionId: account.connectionId, grantId: account.grantId },
+    })).rejects.toThrow(/requires an agent identity/);
+  });
+
+  it("denies an agent grant installed on a shared connection", async () => {
+    const shared = await create("alice", "Shared connection with agent grant", "shared");
+    const agentGrantId = randomUUID();
+    await db.insert(connectionGrants).values({
+      id: agentGrantId, companyId, connectionId: shared.connectionId, kind: "agent",
+      subjectUserId: null, subjectAgentId: agentId, isDefault: false, status: "active", credentialSecretRefs: [],
+    });
+    await expect(service.select({
+      companyId, userId: "alice", agentId, adapterType: "claude_local",
+      binding: { provider: "anthropic", method: "api_key", mode: "agent", connectionId: shared.connectionId, grantId: agentGrantId },
+    })).rejects.toThrow(/invalid agent scope/);
+  });
+
+  it("revoking one agent's grant does not affect another agent", async () => {
+    const first = await agentOwned(agentId, "Revocation independent A");
+    const second = await agentOwned(secondAgent, "Revocation independent B");
+    await db.update(connectionGrants).set({ status: "revoked" }).where(eq(connectionGrants.id, first.grantId));
+    await expect(selectAs(first, agentId)).rejects.toThrow();
+    await expect(selectAs(second, secondAgent)).resolves.toMatchObject({ grant: { id: second.grantId } });
+  });
+
+  it("gives a new agent no automatic access to an existing coding connection", async () => {
+    const newcomer = randomUUID();
+    await db.insert(agents).values({ id: newcomer, companyId, name: "New Agent", adapterType: "claude_local" });
+    const account = await agentOwned(agentId, "No automatic access");
+    await expect(selectAs(account, newcomer)).rejects.toThrow(/another agent/);
+  });
+
+  it("denies a non-coding agent access to a coding group connection", async () => {
+    const nonCoding = randomUUID();
+    await db.insert(agents).values({ id: nonCoding, companyId, name: "Non coding agent", adapterType: "claude_local" });
+    const account = await agentOwned(agentId, "Coding group connection");
+    await expect(selectAs(account, nonCoding)).rejects.toThrow(/another agent/);
+  });
+
+  it("denies an organization grant on a per-agent connection for image generation", async () => {
+    const account = await service.save(companyId, "alice", {
+      provider: "openai", method: "api_key", ownership: "agent", agentId,
+      name: "Exclusive image connection", apiKey: "fixture-image", agentIds: [], allAgents: false,
+    }, "fixture-image");
+    const organizationGrantId = randomUUID();
+    await db.insert(connectionGrants).values({
+      id: organizationGrantId, companyId, connectionId: account.connectionId, kind: "organization",
+      subjectUserId: null, subjectAgentId: null, isDefault: false, status: "active", credentialSecretRefs: [],
+    });
+    await expect(service.selectImageGeneration({
+      companyId, connectionId: account.connectionId, grantId: organizationGrantId, userId: "alice", agentId,
+    })).rejects.toThrow(/dedicated to another agent/);
+  });
+
+  it("does not expose credential secret references in a denial", async () => {
+    const account = await agentOwned(agentId, "Secret reference protection");
+    const [grant] = await db.select().from(connectionGrants).where(eq(connectionGrants.id, account.grantId));
+    const secretId = grant?.credentialSecretRefs[0]?.secretId;
+    expect(secretId).toBeTruthy();
+    let message = "";
+    try {
+      await selectAs(account, secondAgent);
+    } catch (error) {
+      message = error instanceof Error ? error.message : String(error);
+    }
+    expect(message).toMatch(/another agent/);
+    expect(message).not.toContain(secretId);
+  });
+});
+
 describe("agent-owned credential refresh", () => {
   it("rejects agent-owned subscription refresh outside the owning agent run", async () => {
     const account = await service.save(companyId, "alice", {

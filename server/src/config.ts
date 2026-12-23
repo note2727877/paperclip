@@ -119,6 +119,10 @@ export interface Config extends StorageConfig {
   feedbackExportBackendToken: string | undefined;
   heartbeatSchedulerEnabled: boolean;
   heartbeatSchedulerIntervalMs: number;
+  /** Starts the durable provider-recovery worker with the server. */
+  providerRecoverySchedulerEnabled: boolean;
+  /** FLA origin for the read-only availability probe; undefined disables it. */
+  flaAvailabilityBaseUrl: string | undefined;
   companyDeletionEnabled: boolean;
   /** Deletion is explicitly turned off. Unlike an unset toggle, this makes the server refuse it. */
   companyDeletionDisabled: boolean;
@@ -444,6 +448,8 @@ export function loadConfig(override?: PaperclipConfig | null): Config {
     feedbackExportBackendToken,
     heartbeatSchedulerEnabled: process.env.HEARTBEAT_SCHEDULER_ENABLED !== "false",
     heartbeatSchedulerIntervalMs: Math.max(10000, Number(process.env.HEARTBEAT_SCHEDULER_INTERVAL_MS) || 30000),
+    providerRecoverySchedulerEnabled: process.env.PAPERCLIP_PROVIDER_RECOVERY_SCHEDULER_ENABLED !== "false",
+    flaAvailabilityBaseUrl: process.env.PAPERCLIP_FLA_AVAILABILITY_URL?.trim() || undefined,
     companyDeletionEnabled,
     companyDeletionDisabled,
     telemetryEnabled: fileConfig?.telemetry?.enabled ?? true,

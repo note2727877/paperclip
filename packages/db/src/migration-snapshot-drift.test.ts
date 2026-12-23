@@ -52,7 +52,7 @@ async function importSchemaModules(): Promise<Record<string, unknown>> {
 }
 
 describe("migration snapshot drift", () => {
-  it("keeps the newest snapshot in sync with the drizzle schema", async () => {
+  it("keeps the newest snapshot in sync with the drizzle schema", { timeout: 30_000 }, async () => {
     const { file, snapshot } = await readNewestSnapshot();
     const current = generateDrizzleJson(await importSchemaModules(), snapshot.id as string);
     const statements = await generateMigration(

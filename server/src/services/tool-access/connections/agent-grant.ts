@@ -9,15 +9,29 @@ import type { ActorInfo } from "../types.js";
 
 type ConnectionGrant = typeof connectionGrants.$inferSelect;
 
-export function agentGrantScope(db: Pick<Db, "select">, agentId: string): SQL {
+export function agentGrantScope(db: Pick<Db, "select">, agentId: string, options: { allowDelegation?: boolean } = {}): SQL {
+  const exact = eq(connectionGrants.subjectAgentId, agentId);
+  if (options.allowDelegation === false) return exact;
   return or(
-    eq(connectionGrants.subjectAgentId, agentId),
+    exact,
     exists(db.select({ id: connectionGrantDelegations.id }).from(connectionGrantDelegations).where(and(
       eq(connectionGrantDelegations.companyId, connectionGrants.companyId),
       eq(connectionGrantDelegations.grantId, connectionGrants.id),
       eq(connectionGrantDelegations.agentId, agentId),
     ))),
   )!;
+}
+
+/**
+ * An exclusive connection belongs to one agent identity. Delegated sharing and
+ * organization fallback are both disabled for it, so revoking one agent's grant
+ * cannot affect another agent.
+ */
+export function isExclusiveAgentConnection(connection: { config?: unknown }): boolean {
+  const config = connection.config;
+  if (!config || typeof config !== "object" || Array.isArray(config)) return false;
+  const ai = (config as Record<string, unknown>).ai;
+  return Boolean(ai && typeof ai === "object" && !Array.isArray(ai) && (ai as Record<string, unknown>).exclusiveAgent === true);
 }
 
 export function agentGrantPreference(agentId: string): SQL[] {
@@ -180,6 +194,13 @@ export function createAgentGrantStore(db: Db) {
     mayShare: (grant: ConnectionGrant) => boolean;
   }): Promise<Array<typeof connectionGrantDelegations.$inferSelect>> {
     return db.transaction(async (tx) => {
+      const [connection] = await tx.select({ config: toolConnections.config }).from(toolConnections).where(and(
+        eq(toolConnections.companyId, input.companyId),
+        eq(toolConnections.id, input.connectionId),
+      )).for("update");
+      if (connection && isExclusiveAgentConnection(connection)) {
+        throw forbidden("This connection is dedicated to one agent and cannot be shared");
+      }
       const [grant] = await tx.select().from(connectionGrants).where(and(
         eq(connectionGrants.companyId, input.companyId),
         eq(connectionGrants.connectionId, input.connectionId),

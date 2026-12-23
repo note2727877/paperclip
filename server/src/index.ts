@@ -50,6 +50,8 @@ import { registerSecretProposalExpiryWork } from "./services/secret-proposal-exp
 import { registerCloudPluginNotifications } from "./services/cloud-plugin-notifications.js";
 import { registerCustomImageCleanupWork } from "./services/custom-image-cleanup-work.js";
 import { registerWorkspaceRecoveryWork } from "./services/workspace-recovery-work.js";
+import { registerProviderRecoveryWork } from "./services/provider-recovery-work.js";
+import { createEnvironmentFlaAvailabilityResolver } from "./services/provider-recovery/fla-availability-config.js";
 import { registerEnvironmentCleanupWork } from "./services/environment-cleanup-work.js";
 import { loginCleanupSchedule } from "./services/login-cleanup-state.js";
 import { registerLoginCleanupWork } from "./services/login-cleanup-work.js";
@@ -2106,6 +2108,15 @@ async function startServerWithDatabaseTeardown(
       // Retry any orphan sandbox teardown left by a failed acquire before a
       // server restart, so a leaked sandbox does not stay allocated.
       await step("environment_lease_cleanup", startEnvironmentCleanup);
+      if (config.providerRecoverySchedulerEnabled) {
+        await step("provider_recovery_scheduler", async () => {
+          const work = registerProviderRecoveryWork(db, deliveryWork, {
+            resolveAvailability: createEnvironmentFlaAvailabilityResolver(),
+            unknownPollMs: config.heartbeatSchedulerIntervalMs,
+          }, () => !isIdleTaskDrainActive() && !isWarmStandby() && !heartbeatSchedulerStopped);
+          trackHeartbeatSchedulerWork(work.ready);
+        });
+      }
       await step("archive_notification_worker", () => registerDecisionArchiveDeliveryWork(deliveryWork, retentionExecutor,
         () => !isIdleTaskDrainActive() && !isWarmStandby() && !heartbeatSchedulerStopped).ready);
       await step("approval_queue_seeding", () => registerApprovalQueueSeedingWork(deliveryWork, approvalQueueSeedingService(db as any),

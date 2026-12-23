@@ -76,7 +76,15 @@ export const aiConnectionBindingSchema = z.discriminatedUnion("mode", [
     .strict(),
 ]);
 export type AiConnectionBinding = z.infer<typeof aiConnectionBindingSchema>;
-export const aiConnectionMetadataSchema = z.object({ ...requirement, routing: aiProviderRoutingSchema.optional(), usePaidCredits: z.boolean().optional() }).strict();
+export const aiConnectionMetadataSchema = z.object({
+  ...requirement,
+  routing: aiProviderRoutingSchema.optional(),
+  usePaidCredits: z.boolean().optional(),
+  exclusiveAgent: z.boolean().optional(),
+  // Non-secret mapping to the FLA client identity this connection's vault
+  // credential belongs to (R2-E). The credential itself is never stored here.
+  flaClient: z.object({ clientId: z.string().min(1), agentId: z.string().min(1) }).strict().optional(),
+}).strict();
 export type AiConnectionMetadata = z.infer<typeof aiConnectionMetadataSchema>;
 
 /**
